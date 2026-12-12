@@ -1,0 +1,14 @@
+# 构建产物
+PhoneToggle.exe
+
+# 第三方二进制（由 setup.ps1 下载）
+scrcpy/
+QtScrcpy/
+*.zip
+
+# 运行时日志
+_toggle.log
+_*.log
+_*.out
+_*.err
+*.png
