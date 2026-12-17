@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
 
 // PhoneToggle — 投屏窗口小助手
 //   鼠标侧键（默认 XBUTTON2） : 最小化 / 恢复
@@ -92,6 +93,9 @@ class PhoneToggle
     static volatile bool dragReleased = false;
     static POINT dragStart;
     static RECT dragWin;
+
+    static NotifyIcon tray = null;   // 托盘图标：真的最小化时也能直接点回来
+    static int trayCount = 0;
 
     static readonly string logPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "_toggle.log");
     static readonly Queue<string> logQueue = new Queue<string>();
@@ -197,14 +201,42 @@ class PhoneToggle
         }
     }
 
+    static void EnsureTray()
+    {
+        if (tray != null) return;
+        try
+        {
+            tray = new NotifyIcon();
+            tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
+            tray.Text = "Phone mirror";
+            tray.Visible = true;
+            tray.DoubleClick += (s, e) => { try { Toggle("tray"); } catch { } };
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Show / hide", null, (s, e) => { try { Toggle("tray"); } catch { } });
+            menu.Items.Add("Close mirror", null, (s, e) => { try { CloseMirror(); } catch { } });
+            tray.ContextMenuStrip = menu;
+            Log("tray created");
+        }
+        catch (Exception e) { Log("tray EX " + e.Message); tray = null; }
+    }
+
+    static void CleanupTray()
+    {
+        try
+        {
+            if (tray != null) { tray.Visible = false; tray.Dispose(); tray = null; }
+        }
+        catch { }
+    }
+
     static void Toggle(string src)
     {
         try
         {
             IntPtr h = FindWindow(null, title);
             if (h == IntPtr.Zero) { Log("toggle(" + src + "): window not found"); return; }
-            if (IsIconic(h)) { ShowWindow(h, SW_RESTORE); SetForegroundWindow(h); Log("toggle(" + src + "): restored"); }
-            else { ShowWindow(h, hideMode ? SW_HIDE : SW_MINIMIZE); Log("toggle(" + src + "): minimized"); }
+            if (IsIconic(h)) { ShowWindow(h, SW_RESTORE); SetForegroundWindow(h); trayCount = 0; CleanupTray(); Log("toggle(" + src + "): restored"); }
+            else { ShowWindow(h, hideMode ? SW_HIDE : SW_MINIMIZE); Log("toggle(" + src + "): minimized"); if (++trayCount >= 2) EnsureTray(); }
         }
         catch (Exception e) { Log("toggle EX " + e.Message); }
     }
@@ -272,6 +304,12 @@ class PhoneToggle
             int r;
             while ((r = GetMessage(out msg, IntPtr.Zero, 0, 0)) > 0)
             {
+                if (msg.message == 0x0202)   // 托盘菜单点击后再跑一遍消息循环
+                {
+                    TranslateMessage(ref msg);
+                    DispatchMessage(ref msg);
+                    continue;
+                }
                 if (msg.message == WM_HOTKEY)
                 {
                     int id = msg.wParam.ToInt32();
@@ -283,11 +321,15 @@ class PhoneToggle
                 DispatchMessage(ref msg);
             }
             Log("exit r=" + r);
+            CleanupTray();
             if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
         }
         return 0;
     }
 }
+
+
+
 
 
 
